@@ -45,6 +45,10 @@ npm run dev
 
 3. Open [http://localhost:3000](http://localhost:3000) in your browser
 
+### Netlify Deployment
+
+Connect this repository to Netlify. The included `netlify.toml` configures the build command (`pnpm build`) and publishes the static export from `out`.
+
 ## Project Structure
 
 ```
@@ -54,7 +58,8 @@ bahagibill/
 │   ├── layout.tsx        # Root layout
 │   └── globals.css       # Global styles with Tailwind
 ├── public/               # Static assets (if needed)
-├── next.config.js        # Next.js configuration
+├── next.config.ts        # Next.js configuration
+├── netlify.toml          # Netlify build and publish settings
 ├── tailwind.config.js    # Tailwind CSS configuration
 ├── tsconfig.json         # TypeScript configuration
 └── package.json          # Dependencies
@@ -85,7 +90,7 @@ The app uses a warm orange-red gradient theme. Modify the Tailwind classes in `a
 - **TypeScript** - Type safety
 - **Tailwind CSS** - Styling
 - **Lucide React** - Icons
-- **Vercel** - Deployment
+- **Netlify** - Deployment
 
 ## License
 
@@ -98,4 +103,4 @@ If you encounter any issues, please check:
 2. All dependencies are installed
 3. Build commands complete successfully
 
-For Vercel deployment issues, refer to [Vercel Documentation](https://vercel.com/docs)
+For Netlify deployment issues, refer to [Netlify Documentation](https://docs.netlify.com/)
