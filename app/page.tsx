@@ -6,6 +6,8 @@ import { Plus, Trash2, Users, UtensilsCrossed, Truck, Languages, Share2, Downloa
 type OrderType = 'dine-in' | 'delivery';
 type Language = 'ms' | 'en';
 
+const roundToNearestFiveSen = (amount: number) => Math.round(amount * 20) / 20;
+
 interface FoodItem {
   id: string;
   name: string;
@@ -284,7 +286,7 @@ export default function SplitBillPage() {
       packagingCharge: PACKAGING_CHARGE,
       taxVatAmount,
       discount: DISCOUNT,
-      total
+      total: roundToNearestFiveSen(total)
     };
   };
 
