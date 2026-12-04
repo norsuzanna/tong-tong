@@ -61,21 +61,61 @@ interface TaxConfig {
   };
 }
 
+const parseReceiptAmount = (amount: string) => {
+  const normalized = amount.replace(/\s/g, '');
+
+  if (normalized.includes('.')) {
+    return Number(normalized.replace(/,/g, ''));
+  }
+  if (/,(\d{2})$/.test(normalized)) {
+    return Number(normalized.replace(',', '.'));
+  }
+  if (/^\d{1,3}(?:,\d{3})+$/.test(normalized)) {
+    return Number(normalized.replace(/,/g, ''));
+  }
+
+  const digits = normalized.replace(/\D/g, '');
+  const value = Number(digits);
+  return digits.length >= 3 ? value / 100 : value;
+};
+
 const parseReceiptItems = (text: string): ReceiptDraftItem[] => {
-  const excludedLabels = /^(?:sub[\s-]*total|grand[\s-]*total|total|tax|sst|service\s+(?:charge|tax)|vat|rounding|discount|cash|change|payment|amount\s+paid|balance|jumlah|cukai|caj(?:\s+servis|\s+perkhidmatan)?|diskaun|tunai|baki|bayaran)\b/i;
+  const excludedLabels = /^(?:sub[\s-]*total|grand[\s-]*total|total|tax|sst|service\s+(?:charge|tax)|vat|rounding|discount|cash|change|payment|amount\s+paid|balance|visa|master\s*card|card|jumlah|cukai|caj(?:\s+servis|\s+perkhidmatan)?|diskaun|tunai|baki|bayaran)\b/i;
 
   return text.split(/\r?\n/).flatMap((line, index) => {
-    const match = line.trim().match(/^(.*?)\s*(?:RM|MYR)?\s*(\d[\d,]*[.,]\d{2})\s*$/i);
-    if (!match) return [];
+    const trimmedLine = line.trim();
+    const quantityMatch = trimmedLine.match(/^(\d+)\s+(.+)$/);
+    const quantity = quantityMatch ? Number(quantityMatch[1]) : 1;
+    let description = quantityMatch ? quantityMatch[2] : trimmedLine;
+    const amountMatch = description.match(/\s+(\d[\d,.]*)\s*$/);
+    const amountText = amountMatch?.[1];
 
-    const name = match[1].replace(/[|:]+$/, '').trim();
+    if (!quantityMatch && (!amountText || !/[.,]\d{2}$/.test(amountText))) return [];
+
+    if (amountMatch) {
+      description = description.slice(0, amountMatch.index).trim();
+    }
+
+    const unitPriceMatch = description.match(/\(?\s*(\d[\d,.]*)\s*\/\s*[a-z€]*\s*\)?/i);
+    const unitPrice = unitPriceMatch ? parseReceiptAmount(unitPriceMatch[1]) : undefined;
+    const name = description
+      .replace(/\(\s*[\d.,:]+\s*\/[^)]*(?:\)|$)/gi, '')
+      .replace(/\(?\s*\d[\d,.]*\s*\/\s*[a-z€]*\s*\)?/gi, '')
+      .replace(/^\d+\s+/, '')
+      .replace(/[\s([{|/]+$/, '')
+      .replace(/\s+/g, ' ')
+      .trim();
+
     if (!name || excludedLabels.test(name)) return [];
 
-    const normalizedPrice = match[2].includes('.')
-      ? match[2].replace(/,/g, '')
-      : match[2].replace(',', '.');
-    const price = Number(normalizedPrice);
-    if (!Number.isFinite(price) || price <= 0) return [];
+    let price = amountText ? parseReceiptAmount(amountText) : undefined;
+    if (unitPrice !== undefined && quantity > 1 && (price === undefined || Math.abs(price - unitPrice) < 0.01)) {
+      price = unitPrice * quantity;
+    } else if (price === undefined && unitPrice !== undefined) {
+      price = unitPrice * quantity;
+    }
+
+    if (price === undefined || !Number.isFinite(price) || price <= 0) return [];
 
     return [{
       id: `receipt-${Date.now()}-${index}`,
@@ -299,7 +339,7 @@ export default function SplitBillPage() {
 
     try {
       const { createWorker } = await import('tesseract.js');
-      const worker = await createWorker('eng');
+      const worker = await createWorker(['eng', 'msa']);
 
       let text: string;
       try {
