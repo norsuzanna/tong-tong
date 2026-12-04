@@ -1,6 +1,6 @@
 /** @type {import('next').NextConfig} */
 const nextConfig = {
-  // No basePath
+  basePath: '/projects/tong-tong',
   output: 'export',
   images: {
     unoptimized: true,
