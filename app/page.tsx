@@ -1,7 +1,7 @@
 'use client';
 
-import { useState } from 'react';
-import { Plus, Trash2, Users, UtensilsCrossed, Truck, Languages, Share2, Download, Motorbike } from 'lucide-react';
+import { useRef, useState } from 'react';
+import { Plus, Trash2, Users, UtensilsCrossed, Truck, Languages, Share2, Download, Motorbike, ScanLine } from 'lucide-react';
 
 type OrderType = 'dine-in' | 'delivery';
 type Language = 'ms' | 'en';
@@ -22,6 +22,12 @@ interface Person {
 
 interface SharedItem extends FoodItem {
   id: string;
+}
+
+interface ReceiptDraftItem {
+  id: string;
+  name: string;
+  price: string;
 }
 
 interface TaxConfig {
@@ -55,11 +61,35 @@ interface TaxConfig {
   };
 }
 
+const parseReceiptItems = (text: string): ReceiptDraftItem[] => {
+  const excludedLabels = /^(?:sub[\s-]*total|grand[\s-]*total|total|tax|sst|service\s+(?:charge|tax)|vat|rounding|discount|cash|change|payment|amount\s+paid|balance|jumlah|cukai|caj(?:\s+servis|\s+perkhidmatan)?|diskaun|tunai|baki|bayaran)\b/i;
+
+  return text.split(/\r?\n/).flatMap((line, index) => {
+    const match = line.trim().match(/^(.*?)\s*(?:RM|MYR)?\s*(\d[\d,]*[.,]\d{2})\s*$/i);
+    if (!match) return [];
+
+    const name = match[1].replace(/[|:]+$/, '').trim();
+    if (!name || excludedLabels.test(name)) return [];
+
+    const normalizedPrice = match[2].includes('.')
+      ? match[2].replace(/,/g, '')
+      : match[2].replace(',', '.');
+    const price = Number(normalizedPrice);
+    if (!Number.isFinite(price) || price <= 0) return [];
+
+    return [{
+      id: `receipt-${Date.now()}-${index}`,
+      name,
+      price: price.toFixed(2),
+    }];
+  });
+};
+
 const translations = {
   ms: {
     title: 'Tong-Tong',
     dineIn: 'Makan',
-    delivery: 'Tapau',
+    delivery: 'Grab',
     titleBill: 'Tajuk',
     addPeople: 'Tambah Orang',
     entertitleBill: 'Rembayung/Grab',
@@ -69,6 +99,18 @@ const translations = {
     sharedItems: 'Item Berkongsi',
     foodItem: 'Nama makanan...',
     sharedFoodItem: 'Item berkongsi...',
+    scanReceipt: 'Imbas Resit',
+    scanningReceipt: 'Sedang mengimbas resit...',
+    receiptPrivacy: 'Imej resit diproses pada peranti anda.',
+    reviewReceiptItems: 'Semak item yang dikesan',
+    receiptItemName: 'Nama item',
+    receiptItemPrice: 'Harga item',
+    receiptNoItemsFound: 'Tiada item dijumpai. Cuba gambar yang lebih jelas.',
+    receiptNoValidItems: 'Masukkan sekurang-kurangnya satu item dengan harga yang sah.',
+    receiptScanFailed: 'Resit tidak dapat diimbas. Cuba lagi.',
+    addScannedItems: 'Tambah item berkongsi',
+    cancelReceiptReview: 'Batal',
+    removeReceiptItem: 'Buang item',
     personalItems: 'Item Peribadi:',
     sharedItemsSplit: 'Item Berkongsi (dibahagi):',
     subtotal: 'Subjumlah:',
@@ -95,7 +137,7 @@ const translations = {
   en: {
     title: 'Tong-Tong',
     dineIn: 'Dine In',
-    delivery: 'Delivery',
+    delivery: 'Grab',
     titleBill: 'Title Bill',
     addPeople: 'Add People',
     entertitleBill: 'Rembayung/Grab',
@@ -105,6 +147,18 @@ const translations = {
     sharedItems: 'Shared Items',
     foodItem: 'Food item...',
     sharedFoodItem: 'Shared food item...',
+    scanReceipt: 'Scan Receipt',
+    scanningReceipt: 'Scanning receipt...',
+    receiptPrivacy: 'Your receipt image is processed on your device.',
+    reviewReceiptItems: 'Review detected items',
+    receiptItemName: 'Item name',
+    receiptItemPrice: 'Item price',
+    receiptNoItemsFound: 'No items found. Try a clearer photo.',
+    receiptNoValidItems: 'Enter at least one item with a valid price.',
+    receiptScanFailed: 'Could not scan the receipt. Please try again.',
+    addScannedItems: 'Add shared items',
+    cancelReceiptReview: 'Cancel',
+    removeReceiptItem: 'Remove item',
     personalItems: 'Personal Items:',
     sharedItemsSplit: 'Shared Items (split):',
     subtotal: 'Subtotal:',
@@ -137,6 +191,10 @@ export default function SplitBillPage() {
   const [sharedItems, setSharedItems] = useState<SharedItem[]>([]);
   const [newPersonName, setNewPersonName] = useState('');
   const [billTitle, setBillTitle] = useState('');
+  const [receiptDraftItems, setReceiptDraftItems] = useState<ReceiptDraftItem[]>([]);
+  const [isScanningReceipt, setIsScanningReceipt] = useState(false);
+  const [receiptScanError, setReceiptScanError] = useState('');
+  const receiptInputRef = useRef<HTMLInputElement>(null);
   
   const [taxConfig, setTaxConfig] = useState<TaxConfig>({
     serviceCharge: {
@@ -232,6 +290,60 @@ export default function SplitBillPage() {
 
   const removeSharedItem = (itemId: string) => {
     setSharedItems(sharedItems.filter(item => item.id !== itemId));
+  };
+
+  const scanReceipt = async (file: File) => {
+    setReceiptScanError('');
+    setReceiptDraftItems([]);
+    setIsScanningReceipt(true);
+
+    try {
+      const { createWorker } = await import('tesseract.js');
+      const worker = await createWorker('eng');
+
+      let text: string;
+      try {
+        const result = await worker.recognize(file);
+        text = result.data.text;
+      } finally {
+        await worker.terminate();
+      }
+
+      const items = parseReceiptItems(text);
+      if (items.length === 0) {
+        setReceiptScanError(t.receiptNoValidItems);
+        return;
+      }
+
+      setReceiptDraftItems(items);
+    } catch (error) {
+      setReceiptScanError(
+        error instanceof Error
+          ? `${t.receiptScanFailed} ${error.message}`
+          : t.receiptScanFailed
+      );
+    } finally {
+      setIsScanningReceipt(false);
+    }
+  };
+
+  const addReceiptItems = () => {
+    const items = receiptDraftItems
+      .map((item, index) => ({
+        id: `scanned-${Date.now()}-${index}`,
+        name: item.name.trim(),
+        price: Number(item.price),
+      }))
+      .filter(item => item.name && Number.isFinite(item.price) && item.price > 0);
+
+    if (items.length === 0) {
+      setReceiptScanError(t.receiptNoItemsFound);
+      return;
+    }
+
+    setSharedItems(currentItems => [...currentItems, ...items]);
+    setReceiptDraftItems([]);
+    setReceiptScanError('');
   };
 
   const calculateBill = (person: Person) => {
@@ -440,6 +552,31 @@ export default function SplitBillPage() {
             <UtensilsCrossed size={20} className="sm:w-6 sm:h-6" />
             <span className="text-sm sm:text-base">{t.dineIn}</span>
           </button>
+          <div className="flex flex-col items-center">
+            <input
+              ref={receiptInputRef}
+              type="file"
+              accept="image/*"
+              capture="environment"
+              className="hidden"
+              onChange={(event) => {
+                const file = event.currentTarget.files?.[0];
+                event.currentTarget.value = '';
+                if (file) void scanReceipt(file);
+              }}
+            />
+            <button
+              type="button"
+              onClick={() => receiptInputRef.current?.click()}
+              disabled={isScanningReceipt}
+              className="flex items-center justify-center gap-2 sm:gap-3 px-6 sm:px-8 py-3 sm:py-4 rounded-2xl font-semibold transition-all border border-orange-200 bg-white text-orange-700 hover:shadow-lg disabled:opacity-60 disabled:cursor-wait"
+            >
+              <ScanLine size={20} className="sm:w-6 sm:h-6" />
+              <span className="text-sm sm:text-base">
+                {isScanningReceipt ? t.scanningReceipt : t.scanReceipt}
+              </span>
+            </button>
+          </div>
           <button
             type="button"
             onClick={() => setOrderType('delivery')}
@@ -453,6 +590,97 @@ export default function SplitBillPage() {
             <span className="text-sm sm:text-base">{t.delivery}</span>
           </button>
         </div>
+        <p className="text-center text-xs text-gray-500 -mt-4 mb-8">{t.receiptPrivacy}</p>
+
+        {(isScanningReceipt || receiptScanError || receiptDraftItems.length > 0) && (
+          <div className="bg-white/80 backdrop-blur-sm rounded-3xl shadow-xl p-4 sm:p-6 md:p-8 mb-8 border border-orange-100">
+            {isScanningReceipt && (
+              <p role="status" aria-live="polite" className="mb-4 text-sm text-orange-700">
+                {t.scanningReceipt}
+              </p>
+            )}
+
+            {receiptScanError && (
+              <p role="alert" className="mb-4 text-sm text-red-600">
+                {receiptScanError}
+              </p>
+            )}
+
+            {receiptDraftItems.length > 0 && (
+              <div className="rounded-2xl border border-orange-200 bg-orange-50 p-4">
+                <h3 className="mb-3 font-semibold text-gray-800">{t.reviewReceiptItems}</h3>
+                <div className="space-y-3">
+                  {receiptDraftItems.map((item) => (
+                    <div key={item.id} className="flex flex-col sm:flex-row gap-2 sm:gap-3">
+                      <input
+                        type="text"
+                        value={item.name}
+                        aria-label={t.receiptItemName}
+                        onChange={(event) => setReceiptDraftItems(currentItems =>
+                          currentItems.map(currentItem =>
+                            currentItem.id === item.id
+                              ? { ...currentItem, name: event.target.value }
+                              : currentItem
+                          )
+                        )}
+                        className="flex-1 px-3 sm:px-4 py-2 text-sm sm:text-base rounded-xl border-2 border-orange-200 focus:border-orange-400 focus:outline-none transition-colors"
+                      />
+                      <div className="flex gap-2 sm:gap-3">
+                        <div className="relative flex-1 sm:flex-none">
+                          <span className="absolute left-2 sm:left-3 top-1/2 -translate-y-1/2 text-gray-500 text-sm sm:text-base">RM</span>
+                          <input
+                            type="number"
+                            step="0.01"
+                            min="0"
+                            value={item.price}
+                            aria-label={t.receiptItemPrice}
+                            onChange={(event) => setReceiptDraftItems(currentItems =>
+                              currentItems.map(currentItem =>
+                                currentItem.id === item.id
+                                  ? { ...currentItem, price: event.target.value }
+                                  : currentItem
+                              )
+                            )}
+                            className="w-full sm:w-28 md:w-32 pl-8 sm:pl-10 pr-3 sm:pr-4 py-2 text-sm sm:text-base rounded-xl border-2 border-orange-200 focus:border-orange-400 focus:outline-none transition-colors"
+                          />
+                        </div>
+                        <button
+                          type="button"
+                          onClick={() => setReceiptDraftItems(currentItems =>
+                            currentItems.filter(currentItem => currentItem.id !== item.id)
+                          )}
+                          aria-label={t.removeReceiptItem}
+                          className="p-2 text-red-500 hover:bg-white rounded-xl transition-colors flex-shrink-0"
+                        >
+                          <Trash2 size={18} />
+                        </button>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+                <div className="mt-4 flex flex-col-reverse sm:flex-row sm:justify-end gap-2">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setReceiptDraftItems([]);
+                      setReceiptScanError('');
+                    }}
+                    className="px-4 py-2 text-gray-700 rounded-xl font-semibold hover:bg-white transition-colors"
+                  >
+                    {t.cancelReceiptReview}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={addReceiptItems}
+                    className="px-4 py-2 bg-gradient-to-r from-orange-500 to-red-500 text-white rounded-xl font-semibold hover:shadow-lg transition-all"
+                  >
+                    {t.addScannedItems}
+                  </button>
+                </div>
+              </div>
+            )}
+          </div>
+        )}
 
         {/* Add Title Section */}
         <div className="bg-white/80 backdrop-blur-sm rounded-3xl shadow-xl p-4 sm:p-6 md:p-8 mb-8 border border-orange-100">
@@ -572,7 +800,7 @@ export default function SplitBillPage() {
         {/* Shared Items Section */}
         <div className="bg-white/80 backdrop-blur-sm rounded-3xl shadow-xl p-4 sm:p-6 md:p-8 mb-8 border border-orange-100">
           <h2 className="text-xl sm:text-2xl font-bold mb-4 sm:mb-6 text-gray-800">{t.sharedItems}</h2>
-          
+
           <div className="space-y-3 mb-4">
             {sharedItems.map((item) => (
               <div key={item.id} className="flex flex-col sm:flex-row gap-2 sm:gap-3">
