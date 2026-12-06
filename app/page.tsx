@@ -132,7 +132,7 @@ const translations = {
     title: 'Tong-Tong',
     tagline: 'Kongsi bil dengan mudah.',
     heroEyebrow: 'BIL MAKAN RAMAI, TAK PERLU PENING',
-    heroTitle: 'Makan sedap.',
+    heroTitle: 'Makanan sedap.',
     heroAccent: 'Bahagi senang.',
     heroDescription: 'Satukan pesanan, kira caj dengan jelas, dan tahu setiap orang perlu bayar berapa.',
     heroProof: 'Caj jelas · Bahagian adil · Siap cepat',
