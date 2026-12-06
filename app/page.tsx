@@ -1,7 +1,7 @@
 'use client';
 
 import { useRef, useState } from 'react';
-import { Plus, Trash2, Users, UtensilsCrossed, Truck, Languages, Share2, Download, Motorbike, ScanLine } from 'lucide-react';
+import { Plus, Trash2, Users, UtensilsCrossed, Languages, Download, Motorbike, ScanLine, ReceiptText } from 'lucide-react';
 
 type OrderType = 'dine-in' | 'delivery';
 type Language = 'ms' | 'en';
@@ -28,6 +28,7 @@ interface ReceiptDraftItem {
   id: string;
   name: string;
   price: string;
+  assignedTo: string;
 }
 
 interface TaxConfig {
@@ -121,6 +122,7 @@ const parseReceiptItems = (text: string): ReceiptDraftItem[] => {
       id: `receipt-${Date.now()}-${index}`,
       name,
       price: price.toFixed(2),
+      assignedTo: 'shared',
     }];
   });
 };
@@ -128,10 +130,12 @@ const parseReceiptItems = (text: string): ReceiptDraftItem[] => {
 const translations = {
   ms: {
     title: 'Tong-Tong',
+    tagline: 'Kongsi bil dengan mudah.',
     dineIn: 'Makan',
     delivery: 'Grab',
     titleBill: 'Tajuk',
     addPeople: 'Tambah Orang',
+    emptyPeople: 'Tambah sekurang-kurangnya seorang untuk mula membahagikan bil.',
     entertitleBill: 'Rembayung/Grab',
     enterName: 'Masukkan nama...',
     add: 'Tambah',
@@ -145,10 +149,13 @@ const translations = {
     reviewReceiptItems: 'Semak item yang dikesan',
     receiptItemName: 'Nama item',
     receiptItemPrice: 'Harga item',
+    receiptItemAssignment: 'Agihkan kepada',
+    sharedAssignment: 'Berkongsi',
     receiptNoItemsFound: 'Tiada item dijumpai. Cuba gambar yang lebih jelas.',
     receiptNoValidItems: 'Masukkan sekurang-kurangnya satu item dengan harga yang sah.',
     receiptScanFailed: 'Resit tidak dapat diimbas. Cuba lagi.',
-    addScannedItems: 'Tambah item berkongsi',
+    assignedPersonMissing: 'Individu yang dipilih tiada lagi. Sila pilih semula.',
+    addScannedItems: 'Tambah item',
     cancelReceiptReview: 'Batal',
     removeReceiptItem: 'Buang item',
     personalItems: 'Item Peribadi:',
@@ -173,13 +180,16 @@ const translations = {
     downloadButton: 'Muat Turun Imej',
     billSummary: 'Ringkasan Bil',
     paymentSummary: 'Ringkasan Bayaran',
+    billAdjustments: 'Caj & cukai',
   },
   en: {
     title: 'Tong-Tong',
+    tagline: 'Split the bill, keep it simple.',
     dineIn: 'Dine In',
     delivery: 'Grab',
     titleBill: 'Title Bill',
     addPeople: 'Add People',
+    emptyPeople: 'Add at least one person to start splitting your bill.',
     entertitleBill: 'Rembayung/Grab',
     enterName: 'Enter person\'s name...',
     add: 'Add',
@@ -193,10 +203,13 @@ const translations = {
     reviewReceiptItems: 'Review detected items',
     receiptItemName: 'Item name',
     receiptItemPrice: 'Item price',
+    receiptItemAssignment: 'Assign to',
+    sharedAssignment: 'Shared',
     receiptNoItemsFound: 'No items found. Try a clearer photo.',
     receiptNoValidItems: 'Enter at least one item with a valid price.',
     receiptScanFailed: 'Could not scan the receipt. Please try again.',
-    addScannedItems: 'Add shared items',
+    assignedPersonMissing: 'The selected person is no longer available. Please choose another assignment.',
+    addScannedItems: 'Add items',
     cancelReceiptReview: 'Cancel',
     removeReceiptItem: 'Remove item',
     personalItems: 'Personal Items:',
@@ -221,6 +234,7 @@ const translations = {
     downloadButton: 'Download Image',
     billSummary: 'Bill Summary',
     paymentSummary: 'Payment Summary',
+    billAdjustments: 'Charges & taxes',
   }
 };
 
@@ -373,15 +387,42 @@ export default function SplitBillPage() {
         id: `scanned-${Date.now()}-${index}`,
         name: item.name.trim(),
         price: Number(item.price),
+        assignedTo: item.assignedTo || 'shared',
       }))
       .filter(item => item.name && Number.isFinite(item.price) && item.price > 0);
 
     if (items.length === 0) {
-      setReceiptScanError(t.receiptNoItemsFound);
+      setReceiptScanError(t.receiptNoValidItems);
       return;
     }
 
-    setSharedItems(currentItems => [...currentItems, ...items]);
+    const personIds = new Set(people.map(person => person.id));
+    if (items.some(item => item.assignedTo !== 'shared' && !personIds.has(item.assignedTo))) {
+      setReceiptScanError(t.assignedPersonMissing);
+      return;
+    }
+
+    const sharedItemsToAdd: SharedItem[] = [];
+    const itemsByPerson = new Map<string, FoodItem[]>();
+
+    items.forEach(({ assignedTo, ...item }) => {
+      if (assignedTo === 'shared') {
+        sharedItemsToAdd.push(item);
+        return;
+      }
+
+      const personItems = itemsByPerson.get(assignedTo) ?? [];
+      personItems.push(item);
+      itemsByPerson.set(assignedTo, personItems);
+    });
+
+    setSharedItems(currentItems => [...currentItems, ...sharedItemsToAdd]);
+    setPeople(currentPeople => currentPeople.map(person => {
+      const itemsToAdd = itemsByPerson.get(person.id);
+      return itemsToAdd
+        ? { ...person, items: [...person.items, ...itemsToAdd] }
+        : person;
+    }));
     setReceiptDraftItems([]);
     setReceiptScanError('');
   };
@@ -553,46 +594,59 @@ export default function SplitBillPage() {
   };
 
   return (
-    <div className="min-h-screen bg-gradient-to-br from-amber-50 via-orange-50 to-red-50">
-      {/* Decorative background elements */}
-      <div className="fixed inset-0 overflow-hidden pointer-events-none opacity-30">
-        <div className="absolute top-20 left-10 w-64 h-64 bg-orange-300 rounded-full mix-blend-multiply filter blur-3xl animate-blob"></div>
-        <div className="absolute top-40 right-20 w-64 h-64 bg-red-300 rounded-full mix-blend-multiply filter blur-3xl animate-blob animation-delay-2000"></div>
-        <div className="absolute bottom-20 left-40 w-64 h-64 bg-amber-300 rounded-full mix-blend-multiply filter blur-3xl animate-blob animation-delay-4000"></div>
-      </div>
-
-      <div className="relative max-w-7xl mx-auto px-4 py-4">
+    <div className="min-h-screen bg-stone-50 text-stone-900">
+      <div className="mx-auto max-w-5xl px-4 py-6 sm:px-6 sm:py-10">
         {/* Header */}
-        <div className="text-center mb-8 sm:mb-12">
-          <div className="flex justify-end mb-4">
+        <header className="mb-8 flex items-start justify-between gap-4 sm:mb-10">
+          <div>
+            <h1 className="text-3xl font-bold tracking-tight text-stone-950 sm:text-4xl" style={{ fontFamily: "'Playfair Display', serif" }}>
+              {t.title}
+            </h1>
+            <p className="mt-2 text-sm text-stone-600 sm:text-base">{t.tagline}</p>
+          </div>
+          <div className="flex justify-end">
             <button
+              type="button"
               onClick={() => setLanguage(language === 'ms' ? 'en' : 'ms')}
-              className="flex items-center gap-2 px-3 sm:px-4 py-2 bg-white/80 backdrop-blur-sm rounded-xl shadow-md hover:shadow-lg transition-all border border-orange-200"
+              className="flex items-center gap-2 rounded-xl border border-stone-200 bg-white px-3 py-2 text-sm font-semibold text-stone-700 shadow-sm transition hover:border-orange-200 hover:bg-orange-50"
             >
-              <Languages size={18} className="text-orange-500 sm:w-5 sm:h-5" />
-              <span className="font-semibold text-sm sm:text-base text-gray-700">{language === 'ms' ? 'EN' : 'BM'}</span>
+              <Languages size={18} className="text-orange-600" />
+              <span>{language === 'ms' ? 'EN' : 'BM'}</span>
             </button>
           </div>
-          <h1 className="text-4xl sm:text-5xl md:text-6xl font-bold text-orange-600 bg-clip-text bg-gradient-to-r from-orange-600 to-red-600" style={{ fontFamily: "'Playfair Display', serif" }}>
-            {t.title}
-          </h1>
-        </div>
+        </header>
 
         {/* Order Type Selection */}
-        <div className="flex flex-col sm:flex-row justify-center gap-3 sm:gap-4 mb-8">
-          <button
-            type="button"
-            onClick={() => setOrderType('dine-in')}
-            className={`flex items-center justify-center gap-2 sm:gap-3 px-6 sm:px-8 py-3 sm:py-4 rounded-2xl font-semibold transition-all transform hover:scale-105 ${
-              orderType === 'dine-in'
-                ? 'bg-gradient-to-r from-orange-500 to-red-500 text-white shadow-xl'
-                : 'bg-white text-gray-700 hover:shadow-lg'
-            }`}
-          >
-            <UtensilsCrossed size={20} className="sm:w-6 sm:h-6" />
-            <span className="text-sm sm:text-base">{t.dineIn}</span>
-          </button>
-          <div className="flex flex-col items-center">
+        <div className="mb-8">
+          <div className="flex flex-col gap-3 sm:flex-row sm:items-center">
+            <div className="grid flex-1 grid-cols-2 gap-1 rounded-2xl border border-stone-200 bg-white p-1 shadow-sm">
+              <button
+                type="button"
+                aria-pressed={orderType === 'dine-in'}
+                onClick={() => setOrderType('dine-in')}
+                className={`flex items-center justify-center gap-2 rounded-xl px-4 py-3 font-semibold transition ${
+                  orderType === 'dine-in'
+                    ? 'bg-orange-600 text-white shadow-sm'
+                    : 'text-stone-600 hover:bg-stone-50 hover:text-stone-900'
+                }`}
+              >
+                <UtensilsCrossed size={19} />
+                <span className="text-sm sm:text-base">{t.dineIn}</span>
+              </button>
+              <button
+                type="button"
+                aria-pressed={orderType === 'delivery'}
+                onClick={() => setOrderType('delivery')}
+                className={`flex items-center justify-center gap-2 rounded-xl px-4 py-3 font-semibold transition ${
+                  orderType === 'delivery'
+                    ? 'bg-orange-600 text-white shadow-sm'
+                    : 'text-stone-600 hover:bg-stone-50 hover:text-stone-900'
+                }`}
+              >
+                <Motorbike size={19} />
+                <span className="text-sm sm:text-base">{t.delivery}</span>
+              </button>
+            </div>
             <input
               ref={receiptInputRef}
               type="file"
@@ -609,31 +663,19 @@ export default function SplitBillPage() {
               type="button"
               onClick={() => receiptInputRef.current?.click()}
               disabled={isScanningReceipt}
-              className="flex items-center justify-center gap-2 sm:gap-3 px-6 sm:px-8 py-3 sm:py-4 rounded-2xl font-semibold transition-all border border-orange-200 bg-white text-orange-700 hover:shadow-lg disabled:opacity-60 disabled:cursor-wait"
+              className="flex items-center justify-center gap-2 rounded-2xl border border-stone-200 bg-white px-5 py-3 font-semibold text-stone-700 shadow-sm transition hover:border-orange-200 hover:bg-orange-50 disabled:cursor-wait disabled:opacity-60"
             >
-              <ScanLine size={20} className="sm:w-6 sm:h-6" />
+              <ScanLine size={19} className="text-orange-600" />
               <span className="text-sm sm:text-base">
                 {isScanningReceipt ? t.scanningReceipt : t.scanReceipt}
               </span>
             </button>
           </div>
-          <button
-            type="button"
-            onClick={() => setOrderType('delivery')}
-            className={`flex items-center justify-center gap-2 sm:gap-3 px-6 sm:px-8 py-3 sm:py-4 rounded-2xl font-semibold transition-all transform hover:scale-105 ${
-              orderType === 'delivery'
-                ? 'bg-gradient-to-r from-orange-500 to-red-500 text-white shadow-xl'
-                : 'bg-white text-gray-700 hover:shadow-lg'
-            }`}
-          >
-            <Motorbike size={20} className="sm:w-6 sm:h-6" />
-            <span className="text-sm sm:text-base">{t.delivery}</span>
-          </button>
+          <p className="mt-2 text-xs text-stone-500">{t.receiptPrivacy}</p>
         </div>
-        <p className="text-center text-xs text-gray-500 -mt-4 mb-8">{t.receiptPrivacy}</p>
 
         {(isScanningReceipt || receiptScanError || receiptDraftItems.length > 0) && (
-          <div className="bg-white/80 backdrop-blur-sm rounded-3xl shadow-xl p-4 sm:p-6 md:p-8 mb-8 border border-orange-100">
+          <div className="mb-6 rounded-2xl border border-stone-200 bg-white p-4 shadow-sm sm:p-6">
             {isScanningReceipt && (
               <p role="status" aria-live="polite" className="mb-4 text-sm text-orange-700">
                 {t.scanningReceipt}
@@ -665,6 +707,23 @@ export default function SplitBillPage() {
                         )}
                         className="flex-1 px-3 sm:px-4 py-2 text-sm sm:text-base rounded-xl border-2 border-orange-200 focus:border-orange-400 focus:outline-none transition-colors"
                       />
+                      <select
+                        value={item.assignedTo || 'shared'}
+                        aria-label={t.receiptItemAssignment}
+                        onChange={(event) => setReceiptDraftItems(currentItems =>
+                          currentItems.map(currentItem =>
+                            currentItem.id === item.id
+                              ? { ...currentItem, assignedTo: event.target.value }
+                              : currentItem
+                          )
+                        )}
+                        className="w-full sm:w-40 px-3 py-2 text-sm sm:text-base rounded-xl border-2 border-orange-200 bg-white focus:border-orange-400 focus:outline-none"
+                      >
+                        <option value="shared">{t.sharedAssignment}</option>
+                        {people.map(person => (
+                          <option key={person.id} value={person.id}>{person.name}</option>
+                        ))}
+                      </select>
                       <div className="flex gap-2 sm:gap-3">
                         <div className="relative flex-1 sm:flex-none">
                           <span className="absolute left-2 sm:left-3 top-1/2 -translate-y-1/2 text-gray-500 text-sm sm:text-base">RM</span>
@@ -723,9 +782,9 @@ export default function SplitBillPage() {
         )}
 
         {/* Add Title Section */}
-        <div className="bg-white/80 backdrop-blur-sm rounded-3xl shadow-xl p-4 sm:p-6 md:p-8 mb-8 border border-orange-100">
+        <div className="mb-6 rounded-2xl border border-stone-200 bg-white p-5 shadow-sm sm:p-6">
           <h2 className="text-xl sm:text-2xl font-bold mb-4 sm:mb-6 text-gray-800 flex items-center gap-2">
-            <Users className="text-orange-500 w-5 h-5 sm:w-6 sm:h-6" />
+            <ReceiptText className="text-orange-600 w-5 h-5 sm:w-6 sm:h-6" />
             {t.titleBill}
           </h2>
           <div className="flex flex-col sm:flex-row gap-3">
@@ -740,7 +799,7 @@ export default function SplitBillPage() {
         </div>
 
         {/* Add Person Section */}
-        <div className="bg-white/80 backdrop-blur-sm rounded-3xl shadow-xl p-4 sm:p-6 md:p-8 mb-8 border border-orange-100">
+        <div className="mb-6 rounded-2xl border border-stone-200 bg-white p-5 shadow-sm sm:p-6">
           <h2 className="text-xl sm:text-2xl font-bold mb-4 sm:mb-6 text-gray-800 flex items-center gap-2">
             <Users className="text-orange-500 w-5 h-5 sm:w-6 sm:h-6" />
             {t.addPeople}
@@ -766,11 +825,19 @@ export default function SplitBillPage() {
         </div>
 
         {/* People and Their Items */}
-        <div className="grid gap-6 mb-8">
+        <div className={`mb-6 grid gap-4 ${people.length > 1 ? 'lg:grid-cols-2' : ''}`}>
+          {people.length === 0 && (
+            <div className="rounded-2xl border border-dashed border-stone-300 bg-white/70 px-6 py-10 text-center">
+              <div className="mx-auto mb-3 flex h-11 w-11 items-center justify-center rounded-full bg-orange-100 text-orange-700">
+                <Users size={21} />
+              </div>
+              <p className="text-sm font-medium text-stone-700">{t.emptyPeople}</p>
+            </div>
+          )}
           {people.map((person) => {
             const bill = calculateBill(person);
             return (
-              <div key={person.id} className="bg-white/80 backdrop-blur-sm rounded-3xl shadow-xl p-4 sm:p-6 md:p-8 border border-orange-100">
+              <div key={person.id} className="rounded-2xl border border-stone-200 bg-white p-5 shadow-sm sm:p-6">
                 <div className="flex justify-between items-center mb-4 sm:mb-6">
                   <h3 className="text-xl sm:text-2xl font-bold text-gray-800">{person.name}</h3>
                   <button
@@ -838,7 +905,7 @@ export default function SplitBillPage() {
         </div>
 
         {/* Shared Items Section */}
-        <div className="bg-white/80 backdrop-blur-sm rounded-3xl shadow-xl p-4 sm:p-6 md:p-8 mb-8 border border-orange-100">
+        <div className="mb-6 rounded-2xl border border-stone-200 bg-white p-5 shadow-sm sm:p-6">
           <h2 className="text-xl sm:text-2xl font-bold mb-4 sm:mb-6 text-gray-800">{t.sharedItems}</h2>
 
           <div className="space-y-3 mb-4">
@@ -893,7 +960,8 @@ export default function SplitBillPage() {
         </div>
 
         {/* Tax Configuration */}
-        <div className="bg-white/80 backdrop-blur-sm rounded-3xl shadow-xl p-4 sm:p-6 md:p-8 mb-8 border border-orange-100">
+        <div className="mb-6 rounded-2xl border border-stone-200 bg-white p-5 shadow-sm sm:p-6">
+          <h2 className="mb-4 text-lg font-bold text-stone-900 sm:mb-5 sm:text-xl">{t.billAdjustments}</h2>
           <div className="grid grid-cols-1 lg:grid-cols-2 gap-3 sm:gap-4">
             {/* Service Charge */}
             {orderType === 'dine-in' && (
@@ -1146,7 +1214,7 @@ export default function SplitBillPage() {
 
         {/* Grand Total */}
         {people.length > 0 && (
-          <div className="bg-gradient-to-r from-orange-500 to-red-500 rounded-3xl shadow-2xl p-4 sm:p-6 md:p-8 text-white">
+          <div className="rounded-2xl bg-stone-900 p-5 text-white shadow-lg sm:p-7">
             <h2 className="text-xl sm:text-2xl font-bold mb-4 sm:mb-6">{t.grandTotal}</h2>
             <div className="space-y-2 text-sm sm:text-base md:text-lg">
               <div className="flex justify-between">
@@ -1216,24 +1284,6 @@ export default function SplitBillPage() {
 
       <style jsx>{`
         @import url('https://fonts.googleapis.com/css2?family=Playfair+Display:wght@700&family=Inter:wght@400;600;700&display=swap');
-
-        @keyframes blob {
-          0%, 100% { transform: translate(0, 0) scale(1); }
-          33% { transform: translate(30px, -50px) scale(1.1); }
-          66% { transform: translate(-20px, 20px) scale(0.9); }
-        }
-
-        .animate-blob {
-          animation: blob 7s infinite;
-        }
-
-        .animation-delay-2000 {
-          animation-delay: 2s;
-        }
-
-        .animation-delay-4000 {
-          animation-delay: 4s;
-        }
       `}</style>
     </div>
   );

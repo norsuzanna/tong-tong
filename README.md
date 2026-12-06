@@ -8,7 +8,7 @@ A beautiful Next.js application for splitting bills the Malaysian way! Perfect f
 - 👥 **Multiple People**: Add as many people as needed
 - 🍽️ **Personal Items**: Each person can have their own food items
 - 🤝 **Shared Items**: Items that are split equally among all people
-- 📷 **Receipt Scanning**: Scan or upload a receipt, review detected items, and add them as shared items with on-device OCR
+- 📷 **Receipt Scanning**: Scan or upload a receipt, review detected items, and assign each item to a person or keep it shared with on-device OCR
 - 💰 **Malaysian Tax Calculations**:
   - 6% Service Tax (SST)
   - 10% Service Charge (dine-in only)
