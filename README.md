@@ -61,7 +61,6 @@ bahagibill/
 ├── public/               # Static assets (if needed)
 ├── next.config.ts        # Next.js configuration
 ├── netlify.toml          # Netlify build and publish settings
-├── tailwind.config.js    # Tailwind CSS configuration
 ├── tsconfig.json         # TypeScript configuration
 └── package.json          # Dependencies
 ```
@@ -87,9 +86,9 @@ The app uses a warm orange-red gradient theme. Modify the Tailwind classes in `a
 
 ## Technologies Used
 
-- **Next.js 14** - React framework
+- **Next.js 16** - React framework
 - **TypeScript** - Type safety
-- **Tailwind CSS** - Styling
+- **Tailwind CSS 4** - Styling
 - **Lucide React** - Icons
 - **Netlify** - Deployment
 
